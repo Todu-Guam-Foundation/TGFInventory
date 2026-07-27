@@ -7,10 +7,6 @@ import '../../ui/widgets/search_product.dart';
 import '../../ui/theme/colors.dart';
 import '../../utils/scroll_momentum.dart';
 
-// TODO: Update the UI for product details for product and history page
-// TODO: Scroll momentum for products, history, home (for bulletin)
-// TODO: Infinite scrolling and loading chunks
-
 class Product {
   final String name;
   final int quantity;
@@ -22,7 +18,7 @@ class Product {
     required this.isLowStock,
   });
 
-  // Reads total quantity amount from virtual column (TotalStocK)
+  // Reads total quantity amount from virtual column (TotalStock)
   factory Product.fromJson(Map<String, dynamic> json) {
     final rawQty = json['TotalStock'] ?? json['Quantity'];
 
@@ -45,13 +41,18 @@ class ProductsScreen extends StatefulWidget {
   State<ProductsScreen> createState() => _ProductsScreenState();
 }
 
-class _ProductsScreenState extends State<ProductsScreen> {
+class _ProductsScreenState extends State<ProductsScreen>
+    with AutomaticKeepAliveClientMixin {
   final TextEditingController _searchController = TextEditingController();
   final InventoryService _apiService = InventoryService();
 
   List<Product> _allProducts = [];
   List<Product> _filteredProducts = [];
   bool _isLoading = true;
+
+  // For persistent tabs (Database)
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -147,6 +148,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
+        backgroundColor: AppColors.background,
         title: Text(
           product.name,
           style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
@@ -155,7 +157,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text("Close"),
+            child: Text(
+              "Close",
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w600,
+                fontSize: 16,
+                color: AppColors.red,
+              ),
+            ),
           ),
         ],
       ),
@@ -164,6 +173,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // Required for persistent tab
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -251,7 +262,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
           SizedBox(height: MediaQuery.of(context).size.height * 0.25),
           Center(
             child: Text(
-              _allProducts.isEmpty ? 'No products currently registered.'
+              _allProducts.isEmpty
+                  ? 'No products currently registered.'
                   : 'No matching products found.',
               style: GoogleFonts.outfit(color: Colors.grey),
             ),

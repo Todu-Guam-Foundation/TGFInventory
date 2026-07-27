@@ -8,10 +8,10 @@ import '../../ui/theme/colors.dart';
 import '../../utils/scroll_momentum.dart';
 
 // TODO: Deleting logs from history and when it does it should make a new
-// history entry called deleted product: item name
-// edit might be too much work so maybe not
+// TODO: history entry called deleted product: item name, needs reindexing
 
-class History { // History cards for each item
+// History cards for each item
+class History {
   final int index;
   final String logId;
   final String name;
@@ -57,7 +57,8 @@ class HistoryScreen extends StatefulWidget {
   State<HistoryScreen> createState() => _HistoryScreenState();
 }
 
-class _HistoryScreenState extends State<HistoryScreen> {
+class _HistoryScreenState extends State<HistoryScreen>
+    with AutomaticKeepAliveClientMixin {
   final TextEditingController _historySearchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final InventoryService _apiService = InventoryService();
@@ -70,6 +71,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
   bool _hasMore = true;
   int? _lastIndex;
   String? _errorMessage;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -223,6 +227,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
+        backgroundColor: AppColors.background,
         title: Text(history.name,
             style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
         content: Text(
@@ -234,7 +239,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text("Close"),
+            child: Text(
+              "Close",
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w600,
+                fontSize: 16,
+                color: AppColors.red,
+              ),
+            ),
           ),
         ],
       ),
@@ -243,6 +255,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // Required for persistent tabs
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(

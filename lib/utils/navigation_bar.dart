@@ -1,11 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../ui/theme/colors.dart';
 
-import '../scenes/home/home_screen.dart';
-import '../scenes/products/products_screen.dart';
-import '../scenes/manage/manage_screen.dart';
-import '../scenes/history/history_screen.dart';
-
 class NavBar extends StatelessWidget {
   final int currentIndex;
   final Function(int) onTap;
@@ -16,67 +11,59 @@ class NavBar extends StatelessWidget {
     required this.onTap,
   });
 
-  void _onTabTapped(BuildContext context, int index) {
-    if (index == currentIndex) return;
-
-    // Switch pages based on index
-    Widget nextScreen;
-    switch (index) {
-      case 0:
-        nextScreen = const HomeScreen();
-        break;
-      case 1:
-        nextScreen = const ProductsScreen();
-        break;
-      case 2:
-        nextScreen = const ManageStockScreen();
-        break;
-      case 3:
-        nextScreen= const HistoryScreen();
-        break;
-      default:
-        return;
-    }
-
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        pageBuilder: (context, animation1, animation2) => nextScreen,
-        transitionDuration: const Duration(milliseconds: 300),
-        reverseTransitionDuration: Duration.zero,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    return BottomNavigationBar(
-      backgroundColor: Colors.white,
-      type: BottomNavigationBarType.fixed,
-      currentIndex: currentIndex,
-      selectedItemColor: AppColors.primary,
-      unselectedItemColor: Colors.black54,
-      onTap: onTap,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home),
-            label: "Home",
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.inventory_2_outlined),
-            activeIcon: Icon(Icons.inventory_2),
-            label: "Products",
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.assignment_outlined),
-            activeIcon: Icon(Icons.assignment),
-            label: "Manage",
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.history),
-            label: "History",
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, -2),
           ),
         ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 69,
+          child: BottomNavigationBar(
+            backgroundColor: Colors.white,
+            elevation: 0,
+            type: BottomNavigationBarType.fixed,
+            currentIndex: currentIndex,
+            selectedItemColor: AppColors.primary,
+            unselectedItemColor: Colors.black54,
+            selectedFontSize: 13,
+            unselectedFontSize: 12,
+            selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold),
+            onTap: onTap,
+            items: const [
+              BottomNavigationBarItem(
+                icon: Icon(Icons.home_outlined),
+                activeIcon: Icon(Icons.home),
+                label: "Home",
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.inventory_2_outlined),
+                activeIcon: Icon(Icons.inventory_2),
+                label: "Products",
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.assignment_outlined),
+                activeIcon: Icon(Icons.assignment),
+                label: "Manage",
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.history_outlined),
+                activeIcon: Icon(Icons.history),
+                label: "History",
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
