@@ -50,7 +50,7 @@ class _FormInputWrapper extends StatelessWidget {
 
 class _ManageStockScreenState extends State<ManageStockScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _apiService = AppSheetService();
+  final _apiService = InventoryService();
 
   final _itemController = TextEditingController();
   final _qtyController = TextEditingController();
@@ -67,9 +67,11 @@ class _ManageStockScreenState extends State<ManageStockScreen> {
     try {
       final success = await _apiService.createStockLog(
         item: _itemController.text,
-        quantity: int.parse(_qtyController.text),
-        user: _userController.text,
-        comment: _commentController.text.isEmpty ? "Stock Added" : _commentController.text,
+        quantity: int.parse(_qtyController.text.trim()),
+        user: _userController.text.trim(),
+        comment: _commentController.text.trim().isEmpty
+            ? "Stock Added"
+            : _commentController.text.trim(),
       );
 
       if (success && mounted) {
@@ -95,7 +97,7 @@ class _ManageStockScreenState extends State<ManageStockScreen> {
 
     try {
       int enteredQty = int.parse(_qtyController.text);
-      String targetItem = _itemController.text;
+      String targetItem = _itemController.text.trim();
 
       int currentTotalStock = await _apiService.getItemStockCount(targetItem);
 
@@ -112,7 +114,7 @@ class _ManageStockScreenState extends State<ManageStockScreen> {
       }
 
       final success = await _apiService.createStockLog(
-        item: _itemController.text,
+        item: targetItem,
         quantity: -enteredQty,
         user: _userController.text,
         comment: _commentController.text.isEmpty ? "Stock Removed" : _commentController.text,

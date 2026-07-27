@@ -14,23 +14,22 @@ class CustomPullToRefresh extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const double containerHeight = 70.0; // Gap between cards and icon
+    const double containerHeight = 65.0; // Gap between cards and icon
 
     return CustomRefreshIndicator(
       onRefresh: onRefresh,
 
       offsetToArmed: containerHeight,
-      builder: ( // Pull down distance required to trigger the refresh
+      builder: (
           BuildContext context,
           Widget child,
           IndicatorController controller,
           ) {
         return AnimatedBuilder(
           animation: controller,
-          builder: (context, _) {
-            // controller.value goes from 0.0 -> 1.0 (can go above 1.0 if overpulled)
-            final double pullValue = controller.value.clamp(0.0, 1.5);
-            // Pixel displacement of the drag, reset to 0 if refreshing
+          builder: (context, _) { // Pull down distance required to trigger the refresh
+            // controller.value can go above 1.0 if overpulled
+            final double pullValue = controller.value.clamp(0.0, 1.0);
             final double dy = controller.isLoading ? 0.0 : (pullValue * containerHeight);
 
             return Stack(
@@ -50,7 +49,7 @@ class CustomPullToRefresh extends StatelessWidget {
                         child: const Icon(
                           Icons.refresh_rounded,
                           color: AppColors.greenButton,
-                          size: 30,
+                          size: 40,
                         ),
                       ),
                     ),

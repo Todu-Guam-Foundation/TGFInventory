@@ -3,9 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../utils/constants.dart';
 
-class AppSheetService {
+class InventoryService {
   static const String inventoryTable = "TGF Inventory Database";
-  static const String bulletinTable = "Bulletin Board";
+  static const String bulletinTable = "TGF Inventory Database: Bulletin Board";
 
   Uri _getUri([String? tableName]) {
     final targetTable = tableName ?? inventoryTable;
@@ -79,6 +79,61 @@ class AppSheetService {
     }
   }
 
+  // Fetch by batches of 20 items according to the highest index number
+  Future<List<Map<String, dynamic>>> fetchLogsBatch({
+    int? lastIndex,
+    int limit = 20,
+  }) async {
+    try {
+      final response = await http.post(
+        _getUri(inventoryTable),
+        headers: _getHeaders(),
+        body: jsonEncode({
+          "Action": "Find",
+          "Properties": {
+            "Locale": "en-US",
+          },
+          "Rows": []
+        }),
+      );
+
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          final List<Map<String, dynamic>> allRows =
+          List<Map<String, dynamic>>.from(decoded);
+
+          allRows.sort((a, b) { // O(1) checks if value is -1, 0, or 1
+            final int indexA = a['Index'] is int
+                ? a['Index']
+                : int.tryParse(a['Index']?.toString() ?? '0') ?? 0;
+            final int indexB = b['Index'] is int
+                ? b['Index']
+                : int.tryParse(b['Index']?.toString() ?? '0') ?? 0;
+            return indexB.compareTo(indexA); // O(NlogN) worse case scenario
+          });
+
+          final filteredRows = lastIndex == null
+              ? allRows
+              : allRows.where((row) {
+            final int idx = row['Index'] is int
+                ? row['Index']
+                : int.tryParse(row['Index']?.toString() ?? '0') ?? 0;
+            return idx < lastIndex;
+          }).toList();
+
+          return filteredRows.take(limit).toList();
+        }
+      } else {
+        debugPrint('AppSheet API Error: ${response.statusCode} - ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('Error fetching history batch: $e');
+    }
+
+    return [];
+  }
+
   // Create new stock item
   Future<bool> createStockLog({
     required String item,
@@ -126,7 +181,7 @@ class AppSheetService {
       return List<Map<String, dynamic>>.from(decoded);
     }
 
-    throw Exception("Failed to fetch records");
+    throw Exception("Failed to fetch records: ${response.statusCode}");
   }
 
   Future<bool> updateStockLog({
@@ -159,7 +214,6 @@ class AppSheetService {
     return response.statusCode == 200;
   }
 
-  // TODO: Add a button that allows the user to remove a log/item completely from database
   // Remove log
   Future<bool> deleteStockLog(String logId) async {
     final body = jsonEncode({
@@ -192,43 +246,57 @@ class AppSheetService {
     return total;
   }
 
-  // Summarized list of all products (grouped and summed)
+  // Fetches pre-calculated totals from AppSheet Virtual Column (TotalStock)
   Future<List<Map<String, dynamic>>> getAggregatedInventory() async {
-    final rawData = await readAllLogs();
+    try {
+      final response = await http.post(
+        _getUri(inventoryTable),
+        headers: _getHeaders(),
+        body: jsonEncode({
+          "Action": "Find",
+          "Properties": {
+            "Locale": "en-US",
+          },
+          "Rows": []
+        }),
+      );
 
-    final Map<String, int> inventoryMap = {};
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          final List<Map<String, dynamic>> rawRows =
+          List<Map<String, dynamic>>.from(decoded);
 
-    for (var row in rawData) {
-      final item = row["Item"] ?? row["name"] ?? "Unknown";
-      final qty = row["Quantity"];
-      final parsedQty =
-      qty is int ? qty : int.tryParse(qty.toString()) ?? 0;
+          // Removes duplicates of item names
+          final Map<String, Map<String, dynamic>> uniqueProducts = {};
 
-      inventoryMap[item] = (inventoryMap[item] ?? 0) + parsedQty;
+          for (var row in rawRows) {
+            final itemName = (row['Item'] ?? '').toString().trim();
+            if (itemName.isNotEmpty) {
+              uniqueProducts[itemName.toLowerCase()] = row;
+            }
+          }
+          return uniqueProducts.values.toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('Error fetching aggregated inventory: $e');
     }
 
-    final List<Map<String, dynamic>> inventory = [];
-
-    inventoryMap.forEach((item, qty) {
-      if (qty > 0) {
-        inventory.add({
-          "Item": item,
-          "Quantity": qty,
-        });
-      }
-    });
-
-    return inventory;
+    return [];
   }
 
-  // Bulletin Board
+  // ==========================
+  // Bulletin Board Methods
+  // ==========================
+
   Future<bool> createBulletinPost({required String user, required String comment}) async {
     final body = jsonEncode({
       "Action": "Add",
       "Properties": {"Locale": "en-US"},
       "Rows": [
         {
-          "LogID": DateTime.now().millisecondsSinceEpoch.toString(), // Ensures a primary key is always provided
+          "LogID": DateTime.now().millisecondsSinceEpoch.toString(),
           "User": user,
           "Comment": comment,
           "Timestamp": DateTime.now().toIso8601String(),
@@ -258,26 +326,29 @@ class AppSheetService {
       body: body,
     );
 
-    if (response.statusCode == 200) {
+    if (response.statusCode == 200 && response.body.isNotEmpty) {
       final decoded = jsonDecode(response.body);
-      return List<Map<String, dynamic>>.from(decoded);
+      if (decoded is List) {
+        return List<Map<String, dynamic>>.from(decoded);
+      }
     }
 
-    throw Exception("Failed to fetch bulletin posts");
+    return [];
   }
 
   Future<bool> deleteBulletinPost(Map<String, dynamic> postRow) async {
-    // Dynamically look for the correct row key returned by AppSheet
     final keyVal = postRow['LogID'] ??
         postRow['ID'] ??
+        postRow['id'] ??
         postRow['Row ID'] ??
         postRow['_RowNumber'] ??
         postRow.values.first;
 
-    final keyName = postRow.containsKey('ID') ? 'ID' :
+    final keyName = postRow.containsKey('LogID') ? 'LogID' :
+    postRow.containsKey('ID') ? 'ID' :
     postRow.containsKey('id') ? 'id' :
     postRow.containsKey('Row ID') ? 'Row ID' :
-    postRow.containsKey('_RowNumber') ? '_RowNumber' : 'ID';
+    postRow.containsKey('_RowNumber') ? '_RowNumber' : 'LogID';
 
     final body = jsonEncode({
       "Action": "Delete",

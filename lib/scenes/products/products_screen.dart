@@ -5,8 +5,7 @@ import '../../UI/widgets/custom_refresh.dart';
 import '../../services/inventory_service.dart';
 import '../../ui/widgets/search_product.dart';
 import '../../ui/theme/colors.dart';
-
-// TODO: Update the UI for product details for product and history page
+import '../../utils/scroll_momentum.dart';
 
 class Product {
   final String name;
@@ -19,14 +18,18 @@ class Product {
     required this.isLowStock,
   });
 
+  // Reads total quantity amount from virtual column (TotalStock)
   factory Product.fromJson(Map<String, dynamic> json) {
-    final rawQty = json['Quantity'];
-    final int parsedQty = rawQty is int ? rawQty : int.tryParse(rawQty.toString()) ?? 0;
+    final rawQty = json['TotalStock'] ?? json['Quantity'];
+
+    final int parsedQty = rawQty is int
+        ? rawQty
+        : int.tryParse(rawQty?.toString() ?? '0') ?? 0;
 
     return Product(
       name: json['Item'] ?? json['name'] ?? 'Unknown Product',
       quantity: parsedQty,
-      isLowStock: parsedQty <= 5, // Hardcoded might need to change
+      isLowStock: parsedQty <= 5,
     );
   }
 }
@@ -38,13 +41,18 @@ class ProductsScreen extends StatefulWidget {
   State<ProductsScreen> createState() => _ProductsScreenState();
 }
 
-class _ProductsScreenState extends State<ProductsScreen> {
+class _ProductsScreenState extends State<ProductsScreen>
+    with AutomaticKeepAliveClientMixin {
   final TextEditingController _searchController = TextEditingController();
-  final AppSheetService _apiService = AppSheetService();
+  final InventoryService _apiService = InventoryService();
 
   List<Product> _allProducts = [];
   List<Product> _filteredProducts = [];
   bool _isLoading = true;
+
+  // For persistent tabs (Database)
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -59,10 +67,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Future<void> _loadProducts() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final rawData = await _apiService.getAggregatedInventory();
-      final products = rawData.map((json) => Product.fromJson(json)).toList();
+      final products = rawData.map((json) => Product.fromJson(json)).toList(); // O(N)
+
+      if (!mounted) return;
       setState(() {
         _allProducts = products;
         _isLoading = false;
@@ -70,6 +81,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
       _filterProductList(_searchController.text);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
       debugPrint("Error loading products: $e");
     }
@@ -104,12 +116,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final lowerQuery = rawQuery.toLowerCase();
     final queryTokens = lowerQuery.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
 
+    if (!mounted) return;
+
     setState(() {
       if (queryTokens.isEmpty) {
-        setState(() {
-          _filteredProducts = List.from(_allProducts);
-        });
-        return;
+        _filteredProducts = List.from(_allProducts);
       } else {
         // Filter items containing all typed tokens
         var matches = _allProducts.where((product) {
@@ -137,6 +148,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
+        backgroundColor: AppColors.background,
         title: Text(
           product.name,
           style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
@@ -145,7 +157,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text("Close"),
+            child: Text(
+              "Close",
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w600,
+                fontSize: 16,
+                color: AppColors.red,
+              ),
+            ),
           ),
         ],
       ),
@@ -154,6 +173,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // Required for persistent tab
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -236,12 +257,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
     if (_filteredProducts.isEmpty) {
       return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: const CustomScrollMomentum(),
         children: [
           SizedBox(height: MediaQuery.of(context).size.height * 0.25),
           Center(
             child: Text(
-              _allProducts.isEmpty ? 'No products currently registered.' : 'No matching products found.',
+              _allProducts.isEmpty
+                  ? 'No products currently registered.'
+                  : 'No matching products found.',
               style: GoogleFonts.outfit(color: Colors.grey),
             ),
           ),
@@ -250,7 +273,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
 
     return ListView.separated(
-      physics: const AlwaysScrollableScrollPhysics(),
+      physics: const CustomScrollMomentum(),
       itemCount: _filteredProducts.length,
       separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
