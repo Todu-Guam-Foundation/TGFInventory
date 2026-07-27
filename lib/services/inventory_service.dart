@@ -79,6 +79,61 @@ class InventoryService {
     }
   }
 
+  // Fetch by batches of 20 items according to the highest index number
+  Future<List<Map<String, dynamic>>> fetchLogsBatch({
+    int? lastIndex,
+    int limit = 20,
+  }) async {
+    try {
+      final response = await http.post(
+        _getUri(inventoryTable),
+        headers: _getHeaders(),
+        body: jsonEncode({
+          "Action": "Find",
+          "Properties": {
+            "Locale": "en-US",
+          },
+          "Rows": []
+        }),
+      );
+
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          final List<Map<String, dynamic>> allRows =
+          List<Map<String, dynamic>>.from(decoded);
+
+          allRows.sort((a, b) { // O(1) checks if value is -1, 0, or 1
+            final int indexA = a['Index'] is int
+                ? a['Index']
+                : int.tryParse(a['Index']?.toString() ?? '0') ?? 0;
+            final int indexB = b['Index'] is int
+                ? b['Index']
+                : int.tryParse(b['Index']?.toString() ?? '0') ?? 0;
+            return indexB.compareTo(indexA); // O(NlogN) worse case scenario
+          });
+
+          final filteredRows = lastIndex == null
+              ? allRows
+              : allRows.where((row) {
+            final int idx = row['Index'] is int
+                ? row['Index']
+                : int.tryParse(row['Index']?.toString() ?? '0') ?? 0;
+            return idx < lastIndex;
+          }).toList();
+
+          return filteredRows.take(limit).toList();
+        }
+      } else {
+        debugPrint('AppSheet API Error: ${response.statusCode} - ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('Error fetching history batch: $e');
+    }
+
+    return [];
+  }
+
   // Create new stock item
   Future<bool> createStockLog({
     required String item,
@@ -191,33 +246,44 @@ class InventoryService {
     return total;
   }
 
-  // Summarized list of all products
+  // Fetches pre-calculated totals from AppSheet Virtual Column (TotalStock)
   Future<List<Map<String, dynamic>>> getAggregatedInventory() async {
-    final rawData = await readAllLogs();
+    try {
+      final response = await http.post(
+        _getUri(inventoryTable),
+        headers: _getHeaders(),
+        body: jsonEncode({
+          "Action": "Find",
+          "Properties": {
+            "Locale": "en-US",
+          },
+          "Rows": []
+        }),
+      );
 
-    final Map<String, int> inventoryMap = {};
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          final List<Map<String, dynamic>> rawRows =
+          List<Map<String, dynamic>>.from(decoded);
 
-    for (var row in rawData) {
-      final item = row["Item"] ?? row["name"] ?? "Unknown";
-      final qty = row["Quantity"];
-      final parsedQty =
-      qty is int ? qty : int.tryParse(qty.toString()) ?? 0;
+          // Removes duplicates of item names
+          final Map<String, Map<String, dynamic>> uniqueProducts = {};
 
-      inventoryMap[item] = (inventoryMap[item] ?? 0) + parsedQty;
+          for (var row in rawRows) {
+            final itemName = (row['Item'] ?? '').toString().trim();
+            if (itemName.isNotEmpty) {
+              uniqueProducts[itemName.toLowerCase()] = row;
+            }
+          }
+          return uniqueProducts.values.toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('Error fetching aggregated inventory: $e');
     }
 
-    final List<Map<String, dynamic>> inventory = [];
-
-    inventoryMap.forEach((item, qty) {
-      if (qty > 0) {
-        inventory.add({
-          "Item": item,
-          "Quantity": qty,
-        });
-      }
-    });
-
-    return inventory;
+    return [];
   }
 
   // ==========================

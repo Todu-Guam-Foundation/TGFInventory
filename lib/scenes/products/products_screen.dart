@@ -5,9 +5,11 @@ import '../../UI/widgets/custom_refresh.dart';
 import '../../services/inventory_service.dart';
 import '../../ui/widgets/search_product.dart';
 import '../../ui/theme/colors.dart';
+import '../../utils/scroll_momentum.dart';
 
 // TODO: Update the UI for product details for product and history page
 // TODO: Scroll momentum for products, history, home (for bulletin)
+// TODO: Infinite scrolling and loading chunks
 
 class Product {
   final String name;
@@ -20,14 +22,18 @@ class Product {
     required this.isLowStock,
   });
 
+  // Reads total quantity amount from virtual column (TotalStocK)
   factory Product.fromJson(Map<String, dynamic> json) {
-    final rawQty = json['Quantity'];
-    final int parsedQty = rawQty is int ? rawQty : int.tryParse(rawQty.toString()) ?? 0;
+    final rawQty = json['TotalStock'] ?? json['Quantity'];
+
+    final int parsedQty = rawQty is int
+        ? rawQty
+        : int.tryParse(rawQty?.toString() ?? '0') ?? 0;
 
     return Product(
       name: json['Item'] ?? json['name'] ?? 'Unknown Product',
       quantity: parsedQty,
-      isLowStock: parsedQty <= 5, // Hardcoded might need to change
+      isLowStock: parsedQty <= 5,
     );
   }
 }
@@ -64,7 +70,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     setState(() => _isLoading = true);
     try {
       final rawData = await _apiService.getAggregatedInventory();
-      final products = rawData.map((json) => Product.fromJson(json)).toList();
+      final products = rawData.map((json) => Product.fromJson(json)).toList(); // O(N)
 
       if (!mounted) return;
       setState(() {
@@ -240,12 +246,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
     if (_filteredProducts.isEmpty) {
       return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: const CustomScrollMomentum(),
         children: [
           SizedBox(height: MediaQuery.of(context).size.height * 0.25),
           Center(
             child: Text(
-              _allProducts.isEmpty ? 'No products currently registered.' : 'No matching products found.',
+              _allProducts.isEmpty ? 'No products currently registered.'
+                  : 'No matching products found.',
               style: GoogleFonts.outfit(color: Colors.grey),
             ),
           ),
@@ -254,7 +261,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
 
     return ListView.separated(
-      physics: const AlwaysScrollableScrollPhysics(),
+      physics: const CustomScrollMomentum(),
       itemCount: _filteredProducts.length,
       separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {

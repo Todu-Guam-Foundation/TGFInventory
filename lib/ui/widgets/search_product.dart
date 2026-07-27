@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/inventory_service.dart';
@@ -9,6 +8,7 @@ class SearchProduct extends StatefulWidget {
   final String hintText;
   final bool showRegisterOption;
   final bool hasBorder;
+  final bool enableUserSearch;
   final ValueChanged<String>? onItemSelected;
   final ValueChanged<String>? onRegisterNewItem;
   final FormFieldValidator<String>? validator;
@@ -19,6 +19,7 @@ class SearchProduct extends StatefulWidget {
     this.hintText = "Search product",
     this.showRegisterOption = false,
     this.hasBorder = true,
+    this.enableUserSearch = false,
     this.onItemSelected,
     this.onRegisterNewItem,
     this.validator,
@@ -31,8 +32,6 @@ class SearchProduct extends StatefulWidget {
 class _SearchProductState extends State<SearchProduct> {
   final InventoryService _apiService = InventoryService();
   final SearchController _searchController = SearchController();
-
-  List<String>? _cachedItems;
 
   @override
   void initState() {
@@ -82,29 +81,15 @@ class _SearchProductState extends State<SearchProduct> {
     return score;
   }
 
-  Future<List<String>> _getItems(String query) async {
-    if (_cachedItems != null && _cachedItems!.isNotEmpty) {
-      return _cachedItems!;
-    }
-
-    try {
-      final fetched = await _apiService.fetchItemNames(query);
-      _cachedItems = fetched;
-      return fetched;
-    } catch (_) {
-      return [];
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: widget.hasBorder
           ? BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: AppColors.border, width: 1.5),
-      )
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: AppColors.border, width: 1.5),
+            )
           : const BoxDecoration(color: Colors.transparent),
       child: SearchAnchor(
         searchController: _searchController,
@@ -147,62 +132,147 @@ class _SearchProductState extends State<SearchProduct> {
         },
         suggestionsBuilder: (BuildContext context, SearchController controller) async {
           final String rawQuery = controller.text.trim();
-          final String lowerQuery = rawQuery.toLowerCase();
           final List<String> queryTokens =
-          lowerQuery.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+          rawQuery.toLowerCase().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
 
-          final List<String> items = await _getItems(rawQuery);
+          final List<String> rawProducts = await _apiService.fetchItemNames(rawQuery);
+          final List<String> rawUsers = widget.enableUserSearch
+              ? await _apiService.fetchUserNames(rawQuery) : [];
 
-          List<String> sortedMatches = List.from(items);
-          if (queryTokens.isNotEmpty) {
-            sortedMatches = sortedMatches.where((item) {
-              final lowerItem = item.toLowerCase();
-              return queryTokens.every((token) => lowerItem.contains(token));
-            }).toList();
+          // Rank products by relevance
+          final List<MapEntry<String, int>> scoredProducts = rawProducts
+              .map((p) => MapEntry(p, _calculateRelevanceScore(p, queryTokens, rawQuery)))
+              .toList();
+          scoredProducts.sort((a, b) => b.value.compareTo(a.value));
 
-            sortedMatches.sort((a, b) {
-              final scoreA = _calculateRelevanceScore(a, queryTokens, lowerQuery);
-              final scoreB = _calculateRelevanceScore(b, queryTokens, lowerQuery);
-              return scoreB.compareTo(scoreA);
-            });
-          }
+          // Rank users by relevance
+          final List<MapEntry<String, int>> scoredUsers = rawUsers
+              .map((u) => MapEntry(u, _calculateRelevanceScore(u, queryTokens, rawQuery)))
+              .toList();
+          scoredUsers.sort((a, b) => b.value.compareTo(a.value));
+
+          final topProductScore = scoredProducts.isNotEmpty ? scoredProducts.first.value : -1;
+          final topUserScore = scoredUsers.isNotEmpty ? scoredUsers.first.value : -1;
 
           List<Widget> suggestions = [];
 
-          for (String item in sortedMatches) {
-            suggestions.add(
-              ListTile(
-                leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF0F172A)),
-                title: Text(
-                  item,
-                  style: GoogleFonts.outfit(
-                    fontSize: 16,
-                    color: const Color(0xFF0F172A),
-                    fontWeight: FontWeight.w500,
+          void buildProductSection() {
+            if (scoredProducts.isEmpty) return;
+
+            if (widget.enableUserSearch) {
+              suggestions.add(
+                Padding(
+                  padding: const EdgeInsets.only(left: 16, top: 12, bottom: 4),
+                  child: Text(
+                    "PRODUCTS",
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey.shade500,
+                    ),
                   ),
                 ),
-                onTap: () {
-                  controller.closeView(item);
-                  widget.controller.text = item;
-                  if (widget.onItemSelected != null) {
-                    widget.onItemSelected!(item);
-                  }
-                },
-              ),
-            );
+              );
+            }
+
+            for (var entry in scoredProducts) {
+              final productName = entry.key;
+              suggestions.add(
+                ListTile(
+                  leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF0F172A)),
+                  title: Text(
+                    productName,
+                    style: GoogleFonts.outfit(
+                      fontSize: 16,
+                      color: const Color(0xFF0F172A),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  onTap: () {
+                    controller.closeView(productName);
+                    widget.controller.text = productName;
+                    if (widget.onItemSelected != null) {
+                      widget.onItemSelected!(productName);
+                    }
+                  },
+                ),
+              );
+            }
           }
 
-          // For adding new item into Database
-          if (widget.showRegisterOption && rawQuery.isNotEmpty) {
+          void buildUserSection() {
+            if (!widget.enableUserSearch || scoredUsers.isEmpty) return;
+
             if (suggestions.isNotEmpty) {
-              suggestions.add(const Divider());
+              suggestions.add(const Divider(height: 16));
+            }
+
+            suggestions.add(
+              Padding(
+                padding: const EdgeInsets.only(left: 16, top: 8, bottom: 4),
+                child: Text(
+                  "PEOPLE",
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey.shade500,
+                  ),
+                ),
+              ),
+            );
+
+            for (var entry in scoredUsers) {
+              final userName = entry.key;
+              suggestions.add(
+                ListTile(
+                  leading: const Icon(Icons.person_outline, color: Color(0xFF0F172A)),
+                  title: Text(
+                    userName,
+                    style: GoogleFonts.outfit(
+                      fontSize: 16,
+                      color: const Color(0xFF0F172A),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  onTap: () {
+                    controller.closeView(userName);
+                    widget.controller.text = userName;
+                    if (widget.onItemSelected != null) {
+                      widget.onItemSelected!(userName);
+                    }
+                  },
+                ),
+              );
+            }
+          }
+
+          // Sort rankings by relevance to user or product
+          if (topUserScore > topProductScore) {
+            buildUserSection();
+            buildProductSection();
+          } else {
+            buildProductSection();
+            buildUserSection();
+          }
+
+          final productNamesOnly = scoredProducts.map((e) => e.key).toList();
+          final userNamesOnly = scoredUsers.map((e) => e.key).toList();
+
+          if (rawQuery.isNotEmpty &&
+              !productNamesOnly.contains(rawQuery) &&
+              !userNamesOnly.contains(rawQuery)) {
+            if (suggestions.isNotEmpty) {
+              suggestions.add(const Divider(height: 16));
             }
 
             suggestions.add(
               ListTile(
-                leading: const Icon(Icons.add_outlined, color: AppColors.greenButton),
+                leading: Icon(
+                  widget.showRegisterOption ? Icons.add_circle_outline : Icons.search,
+                  color: AppColors.greenButton,
+                ),
                 title: Text(
-                  'Register "$rawQuery" as new item',
+                  widget.showRegisterOption ? 'Register "$rawQuery"' : 'Search "$rawQuery"',
                   style: GoogleFonts.outfit(
                     color: AppColors.greenButton,
                     fontWeight: FontWeight.bold,
@@ -210,9 +280,10 @@ class _SearchProductState extends State<SearchProduct> {
                   ),
                 ),
                 onTap: () {
-                  controller.closeView('');
-                  if (widget.onRegisterNewItem != null) {
-                    widget.onRegisterNewItem!(rawQuery);
+                  controller.closeView(rawQuery);
+                  widget.controller.text = rawQuery;
+                  if (widget.onItemSelected != null) {
+                    widget.onItemSelected!(rawQuery);
                   }
                 },
               ),

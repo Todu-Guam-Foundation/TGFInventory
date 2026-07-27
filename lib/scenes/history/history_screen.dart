@@ -5,8 +5,15 @@ import 'package:tgfinventory/UI/widgets/search_product.dart';
 
 import '../../services/inventory_service.dart';
 import '../../ui/theme/colors.dart';
+import '../../utils/scroll_momentum.dart';
+
+// TODO: Deleting logs from history and when it does it should make a new
+// history entry called deleted product: item name
+// edit might be too much work so maybe not
 
 class History { // History cards for each item
+  final int index;
+  final String logId;
   final String name;
   final int amount;
   final bool add;
@@ -14,6 +21,8 @@ class History { // History cards for each item
   final String note;
 
   const History({
+    required this.index,
+    required this.logId,
     required this.name,
     required this.amount,
     required this.add,
@@ -26,7 +35,12 @@ class History { // History cards for each item
     final rawQty = json['Quantity'];
     final int parsedQty = rawQty is int ? rawQty : int.tryParse(rawQty.toString()) ?? 0;
 
+    final rawIndex = json['Index'];
+    final int parsedIndex = rawIndex is int ? rawIndex : int.tryParse(rawIndex.toString()) ?? 0;
+
     return History(
+      index: parsedIndex,
+      logId: json['LogID']?.toString() ?? '',
       name: json['Item'] ?? json['name'] ?? 'Unknown Product',
       amount: parsedQty.abs(),
       add: parsedQty >= 0,
@@ -45,78 +59,164 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   final TextEditingController _historySearchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   final InventoryService _apiService = InventoryService();
 
   List<History> _allHistory = [];
   List<History> _filteredHistory = [];
-  bool _isLoading = true;
+
+  bool _isLoadingInitial = true;
+  bool _isLoadingMore = false;
+  bool _hasMore = true;
+  int? _lastIndex;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _loadHistory();
+    _loadInitialHistory();
+    _scrollController.addListener(_onScroll);
+    _historySearchController.addListener(_onSearchQueryChanged);
   }
 
   @override
   void dispose() {
+    _historySearchController.removeListener(_onSearchQueryChanged);
     _historySearchController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadHistory() async {
+  // If using search bar, take from whole database instead of batch
+  void _onSearchQueryChanged() async {
+    final query = _historySearchController.text.trim();
+
+    if (query.isNotEmpty && _hasMore && !_isLoadingMore) {
+      setState(() => _isLoadingMore = true);
+      try {
+        final allRaw = await _apiService.readAllLogs();
+        final allParsed = allRaw.map((json) => History.fromJson(json)).toList();
+
+        if (!mounted) return;
+        setState(() {
+          _allHistory = allParsed;
+          _hasMore = false;
+          _isLoadingMore = false;
+        });
+      } catch (e) {
+        if (mounted) setState(() => _isLoadingMore = false);
+      }
+    }
+
+    _filterHistoryLogs(query);
+  }
+
+  // If scrolling past 200px, load batches from database
+  void _onScroll() {
+    final isSearching = _historySearchController.text.trim().isNotEmpty;
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200 &&
+        !_isLoadingMore &&
+        _hasMore &&
+        !isSearching) {
+      _loadMoreHistory();
+    }
+  }
+
+  Future<void> _loadInitialHistory() async {
+    if (!mounted) return;
+
     setState(() {
-      _isLoading = true;
+      _isLoadingInitial = true;
       _errorMessage = null;
+      _hasMore = true;
+      _lastIndex = null;
     });
 
     try {
-      final rawLogs = await _apiService.readAllLogs();
-      final parsedHistory = rawLogs
-          .map((jsonRow) => History.fromJson(jsonRow))
-          .toList()
-          .reversed
-          .toList();
+      final rawLogs = await _apiService.fetchLogsBatch(lastIndex: null, limit: 20);
+      final parsedLogs = rawLogs.map((json) => History.fromJson(json)).toList();
 
+      if (!mounted) return;
       setState(() {
-        _allHistory = parsedHistory;
-        _filteredHistory = parsedHistory;
-        _isLoading = false;
+        _allHistory = parsedLogs;
+        _isLoadingInitial = false;
+
+        if (parsedLogs.isNotEmpty) {
+          _lastIndex = parsedLogs.last.index;
+        }
+        if (parsedLogs.length < 20) {
+          _hasMore = false;
+        }
       });
 
-      // Re-apply existing search query if active
-      if (_historySearchController.text.isNotEmpty) {
-        _filterHistoryLogs(_historySearchController.text);
-      }
+      _filterHistoryLogs(_historySearchController.text);
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _isLoading = false;
+        _isLoadingInitial = false;
         _errorMessage = 'Error loading history logs.\nSwipe down to retry.';
       });
     }
   }
 
+  Future<void> _loadMoreHistory() async {
+    if (_isLoadingMore || !_hasMore) return;
+
+    setState(() => _isLoadingMore = true);
+
+    try {
+      final rawLogs = await _apiService.fetchLogsBatch(lastIndex: _lastIndex, limit: 20);
+      final newLogs = rawLogs.map((json) => History.fromJson(json)).toList();
+
+      if (!mounted) return;
+      setState(() {
+        _isLoadingMore = false;
+        if (newLogs.isEmpty) {
+          _hasMore = false;
+        } else {
+          _allHistory.addAll(newLogs);
+          _lastIndex = newLogs.last.index;
+          if (newLogs.length < 20) {
+            _hasMore = false;
+          }
+        }
+      });
+
+      _filterHistoryLogs(_historySearchController.text);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoadingMore = false);
+    }
+  }
+
   void _filterHistoryLogs(String query) {
-    final tokens = query.trim().toLowerCase().split(RegExp(r'\s+'));
-    if (tokens.isEmpty || query.trim().isEmpty) {
-        setState(() {
-          _filteredHistory = List.from(_allHistory);
+    final rawQuery = query.trim().toLowerCase();
+    final tokens = rawQuery.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
+    if (!mounted) return;
+
+    if (rawQuery.isEmpty) {
+      setState(() {
+        _filteredHistory = List.from(_allHistory);
       });
       return;
     }
 
-    // Tokenize to match start of an item in the Database
     setState(() {
       _filteredHistory = _allHistory.where((history) {
         final itemName = history.name.toLowerCase();
-       return tokens.every((token) =>
-            itemName.split(RegExp(r'\s+')).any((word) => word.startsWith(token)));
+        final userName = history.user.toLowerCase();
+        final note = history.note.toLowerCase();
+
+        final combinedFields = "$itemName $userName $note";
+        return tokens.every((token) => combinedFields.contains(token));
       }).toList();
     });
   }
 
   Future<void> _handleHistoryRefresh() async {
-    await _loadHistory();
+    await _loadInitialHistory();
   }
 
   void _showHistoryDetails(BuildContext context, History history) {
@@ -153,7 +253,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             children: [
               const SizedBox(height: 20),
 
-              // Title screen
+              // Title
               Center(
                 child: Text(
                   "History",
@@ -170,15 +270,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
               // Search bar
               SearchProduct(
                 controller: _historySearchController,
-                hintText: "Filter logs by product...",
+                hintText: "Search by product/person",
                 showRegisterOption: false,
-                onItemSelected: (selectedProduct) {
-                  _filterHistoryLogs(selectedProduct);
+                enableUserSearch: true,
+                onItemSelected: (selectedQuery) {
+                  _filterHistoryLogs(selectedQuery);
                 },
               ),
+
               const SizedBox(height: 24),
 
-              // Table Headings
+              // Headings
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8.0),
                 child: Row(
@@ -206,7 +308,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
               const SizedBox(height: 10),
 
-              // List of history
+              // List View
               Expanded(
                 child: CustomPullToRefresh(
                   onRefresh: _handleHistoryRefresh,
@@ -221,13 +323,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Widget _buildHistoryList() {
-    if (_isLoading) {
+    if (_isLoadingInitial) {
       return const Center(child: CircularProgressIndicator());
     }
 
     if (_errorMessage != null) {
       return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: const CustomScrollMomentum(),
         children: [
           SizedBox(height: MediaQuery.of(context).size.height * 0.2),
           Center(
@@ -243,12 +345,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     if (_filteredHistory.isEmpty) {
       return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: const CustomScrollMomentum(),
         children: [
           SizedBox(height: MediaQuery.of(context).size.height * 0.2),
           Center(
             child: Text(
-              'No historical logs registered yet.',
+              _historySearchController.text.isNotEmpty
+                  ? 'No matching logs found.'
+                  : 'No historical logs registered yet.',
               style: GoogleFonts.outfit(color: Colors.grey),
             ),
           ),
@@ -256,17 +360,31 @@ class _HistoryScreenState extends State<HistoryScreen> {
       );
     }
 
+    final isSearching = _historySearchController.text.trim().isNotEmpty;
+
     return ListView.separated(
-      physics: const AlwaysScrollableScrollPhysics(),
-      itemCount: _filteredHistory.length,
+      controller: _scrollController,
+      physics: const CustomScrollMomentum(),
+      itemCount: _filteredHistory.length + (_isLoadingMore && !isSearching ? 1 : 0),
       separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
+        if (index == _filteredHistory.length) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16.0),
+            child: Center(
+              child: CircularProgressIndicator(
+                color: AppColors.greenButton,
+                strokeWidth: 2.5,
+              ),
+            ),
+          );
+        }
+
         return _buildHistoryCard(context, _filteredHistory[index]);
       },
     );
   }
 
-  // Create log cards
   Widget _buildHistoryCard(BuildContext context, History history) {
     final Color addColor = history.add ? Colors.green.shade600 : Colors.red.shade600;
 
@@ -293,15 +411,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
           ),
           const SizedBox(width: 12),
 
-          // Left column, History name
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 InkWell(
-                  onTap: () {
-                    _showHistoryDetails(context, history);
-                  },
+                  onTap: () => _showHistoryDetails(context, history),
                   child: Text(
                     history.name,
                     maxLines: 1,
@@ -323,21 +438,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     color: Colors.grey.shade500,
                   ),
                 ),
-                Text(
-                  history.note,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.outfit(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey.shade500,
+                if (history.note.isNotEmpty)
+                  Text(
+                    history.note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey.shade500,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
 
-          // Right column, Quantity and units
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
