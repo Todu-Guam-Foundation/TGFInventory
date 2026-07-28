@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:tgfinventory/UI/widgets/custom_refresh.dart';
-import 'package:tgfinventory/UI/widgets/search_product.dart';
+import 'package:tgfinventory/UI/widgets/search_products_and_users.dart';
 
 import '../../services/inventory_service.dart';
 import '../../ui/theme/colors.dart';
@@ -281,11 +281,9 @@ class _HistoryScreenState extends State<HistoryScreen>
               const SizedBox(height: 20),
 
               // Search bar
-              SearchProduct(
+              SearchProductsAndUsers(
                 controller: _historySearchController,
                 hintText: "Search by product/person",
-                showRegisterOption: false,
-                enableUserSearch: true,
                 onItemSelected: (selectedQuery) {
                   _filterHistoryLogs(selectedQuery);
                 },

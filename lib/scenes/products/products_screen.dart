@@ -45,6 +45,7 @@ class _ProductsScreenState extends State<ProductsScreen>
     with AutomaticKeepAliveClientMixin {
   final TextEditingController _searchController = TextEditingController();
   final InventoryService _apiService = InventoryService();
+  final _whitespaceRegex = RegExp(r'\s+');
 
   List<Product> _allProducts = [];
   List<Product> _filteredProducts = [];
@@ -94,17 +95,20 @@ class _ProductsScreenState extends State<ProductsScreen>
     if (lowerItem == rawQuery) score += 1000;
     if (lowerItem.startsWith(rawQuery)) score += 500;
 
-    final itemWords = lowerItem.split(RegExp(r'\s+'));
+    final itemWords = lowerItem.split(_whitespaceRegex);
 
     for (String token in queryTokens) {
       if (token.isEmpty) continue;
       for (String word in itemWords) {
         if (word == token) {
           score += 100;
+          break;
         } else if (word.startsWith(token)) {
           score += 50;
+          break;
         } else if (word.contains(token)) {
           score += 10;
+          break;
         }
       }
     }
@@ -198,14 +202,20 @@ class _ProductsScreenState extends State<ProductsScreen>
               const SizedBox(height: 20),
 
               // Search Bar
-              SearchProduct(
-                controller: _searchController,
-                hintText: "Search product",
-                showRegisterOption: false,
-                hasBorder: true,
-                onItemSelected: (selectedProduct) {
-                  _filterProductList(selectedProduct);
-                },
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border, width: 1.5),
+                ),
+                child: SearchProduct(
+                  controller: _searchController,
+                  hintText: "Search product",
+                  showRegisterOption: false,
+                  onItemSelected: (selectedProduct) {
+                    _filterProductList(selectedProduct);
+                  },
+                ),
               ),
               const SizedBox(height: 24),
 

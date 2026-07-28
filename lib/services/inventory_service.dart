@@ -22,17 +22,23 @@ class InventoryService {
   // Fetch unique item names for autocomplete
   Future<List<String>> fetchItemNames(String query) async {
     final trimmed = query.trim();
-    if (trimmed.isEmpty) return [];
 
     try {
+      final Map<String, dynamic> requestBody = {
+        "Action": "Find",
+        "Properties": {"Locale": "en-US"},
+      };
+
+      if (trimmed.isNotEmpty) {
+        requestBody["Selector"] = "Filter($inventoryTable, CONTAINS([Item], \"$trimmed\"))";
+      } else {
+        requestBody["Rows"] = [];
+      }
+
       final response = await http.post(
         _getUri(inventoryTable),
         headers: _getHeaders(),
-        body: jsonEncode({
-          "Action": "Find",
-          "Properties": {"Locale": "en-US"},
-          "Selector": "Filter($inventoryTable, CONTAINS([Item], \"$trimmed\"))"
-        }),
+        body: jsonEncode(requestBody),
       );
 
       if (response.statusCode == 200 && response.body.isNotEmpty) {

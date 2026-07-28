@@ -6,12 +6,16 @@ import '../theme/colors.dart';
 class SearchUser extends StatefulWidget {
   final TextEditingController controller;
   final String hintText;
+  final bool showRegisterOption;
+  final ValueChanged<String>? onRegisterTapped;
   final FormFieldValidator<String>? validator;
 
   const SearchUser({
     super.key,
     required this.controller,
     this.hintText = "Your name",
+    this.showRegisterOption = false,
+    this.onRegisterTapped,
     this.validator,
   });
 
@@ -27,20 +31,12 @@ class _SearchUserState extends State<SearchUser> {
   void initState() {
     super.initState();
     _searchController.text = widget.controller.text;
-    _searchController.addListener(_onSearchChanged);
   }
 
   @override
   void dispose() {
-    _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     super.dispose();
-  }
-
-  void _onSearchChanged() {
-    if (widget.controller.text != _searchController.text) {
-      widget.controller.text = _searchController.text;
-    }
   }
 
   @override
@@ -81,7 +77,6 @@ class _SearchUserState extends State<SearchUser> {
 
         List<Widget> suggestions = [];
 
-        // Show matching existing users
         for (String userName in userMatches) {
           suggestions.add(
             ListTile(
@@ -102,8 +97,7 @@ class _SearchUserState extends State<SearchUser> {
           );
         }
 
-        // Register as new name
-        if (rawQuery.isNotEmpty && !userMatches.contains(rawQuery)) {
+        if (widget.showRegisterOption) {
           if (suggestions.isNotEmpty) {
             suggestions.add(const Divider());
           }
@@ -112,7 +106,7 @@ class _SearchUserState extends State<SearchUser> {
             ListTile(
               leading: const Icon(Icons.add_circle_outline, color: AppColors.greenButton),
               title: Text(
-                'Use "$rawQuery"',
+                rawQuery.isEmpty ? 'Register New' : 'Register "$rawQuery"',
                 style: GoogleFonts.outfit(
                   color: AppColors.greenButton,
                   fontWeight: FontWeight.bold,
@@ -120,8 +114,12 @@ class _SearchUserState extends State<SearchUser> {
                 ),
               ),
               onTap: () {
-                controller.closeView(rawQuery);
-                widget.controller.text = rawQuery;
+                controller.closeView('');
+                if (widget.onRegisterTapped != null) {
+                  widget.onRegisterTapped!(rawQuery);
+                } else {
+                  widget.controller.text = rawQuery;
+                }
               },
             ),
           );
