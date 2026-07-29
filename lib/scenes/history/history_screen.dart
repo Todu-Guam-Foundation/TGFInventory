@@ -7,9 +7,6 @@ import '../../services/inventory_service.dart';
 import '../../ui/theme/colors.dart';
 import '../../utils/scroll_momentum.dart';
 
-// TODO: Deleting logs from history and when it does it should make a new
-// TODO: history entry called deleted product: item name, needs reindexing
-
 // History cards for each item
 class History {
   final int index;
@@ -231,7 +228,7 @@ class _HistoryScreenState extends State<HistoryScreen>
         title: Text(history.name,
             style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
         content: Text(
-          "${history.add ? 'Added' : 'Removed'} ${history.amount} Units\n\n"
+          "${history.add ? 'added' : 'removed'} ${history.amount} Units\n\n"
               "Operator: ${history.user}\n\n"
               "Note: ${history.note.isEmpty ? 'No description' : history.note}",
           style: GoogleFonts.outfit(),

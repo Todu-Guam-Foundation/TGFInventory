@@ -147,11 +147,27 @@ class InventoryService {
     required String user,
     required String comment,
   }) async {
+    final logs = await readAllLogs();
+
+    int maxIndex = 0;
+    for (var log in logs) {
+      final rawIndex = log['Index'];
+      final int idx = rawIndex is int
+          ? rawIndex
+          : int.tryParse(rawIndex?.toString() ?? '0') ?? 0;
+      if (idx > maxIndex) {
+        maxIndex = idx;
+      }
+    }
+
+    final int newIndex = maxIndex + 1;
+
     final body = jsonEncode({
       "Action": "Add",
       "Properties": {"Locale": "en-US"},
       "Rows": [
         {
+          "Index": newIndex,
           "Item": item,
           "Quantity": quantity,
           "User": user,
@@ -220,21 +236,37 @@ class InventoryService {
     return response.statusCode == 200;
   }
 
-  // Remove log
-  Future<bool> deleteStockLog(String logId) async {
-    final body = jsonEncode({
-      "Action": "Delete",
-      "Properties": {"Locale": "en-US"},
-      "Rows": [{"LogID": logId}]
-    });
+  // Remove product log entirely from database, no reindexing required
+  Future<bool> deleteProduct(String productName) async {
+    try {
+      final allLogs = await readAllLogs();
+      final targetNameLower = productName.trim().toLowerCase();
 
-    final response = await http.post(
-      _getUri(inventoryTable),
-      headers: _getHeaders(),
-      body: body,
-    );
+      final List<Map<String, dynamic>> rowsToDelete = allLogs
+          .where((row) => (row['Item'] ?? '').toString().trim().toLowerCase() == targetNameLower)
+          .map((row) => {
+        if (row.containsKey('Row ID')) 'Row ID': row['Row ID'],
+        if (row.containsKey('LogID')) 'LogID': row['LogID'],
+      })
+          .toList();
 
-    return response.statusCode == 200;
+      if (rowsToDelete.isEmpty) return true;
+
+      final response = await http.post(
+        _getUri(inventoryTable),
+        headers: _getHeaders(),
+        body: jsonEncode({
+          "Action": "Delete",
+          "Properties": {"Locale": "en-US"},
+          "Rows": rowsToDelete,
+        }),
+      );
+
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint("Error deleting product: $e");
+      return false;
+    }
   }
 
   Future<int> getItemStockCount(String itemName) async {
@@ -273,13 +305,24 @@ class InventoryService {
           final List<Map<String, dynamic>> rawRows =
           List<Map<String, dynamic>>.from(decoded);
 
-          // Removes duplicates of item names
           final Map<String, Map<String, dynamic>> uniqueProducts = {};
 
           for (var row in rawRows) {
             final itemName = (row['Item'] ?? '').toString().trim();
             if (itemName.isNotEmpty) {
-              uniqueProducts[itemName.toLowerCase()] = row;
+              final key = itemName.toLowerCase();
+
+              final qtyRaw = row['Quantity'];
+              final int qty = qtyRaw is int
+                  ? qtyRaw
+                  : int.tryParse(qtyRaw?.toString() ?? '0') ?? 0;
+
+              if (uniqueProducts.containsKey(key)) {
+                uniqueProducts[key]!['Quantity'] = (uniqueProducts[key]!['Quantity'] as int) + qty;
+              } else {
+                uniqueProducts[key] = Map<String, dynamic>.from(row);
+                uniqueProducts[key]!['Quantity'] = qty;
+              }
             }
           }
           return uniqueProducts.values.toList();
@@ -288,7 +331,6 @@ class InventoryService {
     } catch (e) {
       debugPrint('Error fetching aggregated inventory: $e');
     }
-
     return [];
   }
 

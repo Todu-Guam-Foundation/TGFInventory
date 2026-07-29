@@ -148,19 +148,114 @@ class _ProductsScreenState extends State<ProductsScreen>
     await _loadProducts();
   }
 
+  Future<void> _confirmAndDeleteProduct(Product product) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: AppColors.background,
+        title: Text(
+          "Delete Product",
+          style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          "Are you sure you want to delete \"${product.name}\"? This will permanently remove all logs from the database.",
+          style: GoogleFonts.outfit(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: Text(
+              "Cancel",
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w600,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: Text(
+              "Delete",
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.bold,
+                color: AppColors.red,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    try {
+      final success = await _apiService.deleteProduct(product.name);
+
+      if (!mounted) return;
+      Navigator.pop(context); // Close loading dialog
+
+      if (success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('"${product.name}" deleted.')),
+        );
+        _loadProducts();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to delete product.')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.pop(context); // Close loading dialog
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error deleting product: $e')),
+      );
+    }
+  }
+
   void _showProductDetails(BuildContext context, Product product) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: AppColors.background,
-        title: Text(
-          product.name,
-          style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+        title: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                product.name,
+                style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+              ),
+            ),
+            const SizedBox(width: 16), // Gap between text and delete icon
+            IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              icon: const Icon(Icons.delete_outline, color: AppColors.red),
+              tooltip: 'Delete product',
+              onPressed: () {
+                // Dismiss details dialog once delete product is active
+                Navigator.pop(dialogContext);
+                _confirmAndDeleteProduct(product);
+              },
+            ),
+          ],
         ),
-        content: Text("Current Stock: ${product.quantity} Units", style: GoogleFonts.outfit()),
+        content: Text(
+          "Current Stock: ${product.quantity} Units",
+          style: GoogleFonts.outfit(),
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: Text(
               "Close",
               style: GoogleFonts.outfit(

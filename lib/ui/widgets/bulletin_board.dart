@@ -83,12 +83,16 @@ class _BulletinBoardState extends State<BulletinBoard> {
           children: [
             Text(
               user,
-              style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 20),
+              style: GoogleFonts.outfit(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primary,
+                  fontSize: 20
+              ),
             ),
             if (formattedDate.isNotEmpty)
               Text(
                 formattedDate,
-                style: GoogleFonts.outfit(fontSize: 12, color: Colors.grey),
+                style: GoogleFonts.outfit(fontSize: 14, color: Colors.grey),
               ),
           ],
         ),
@@ -328,9 +332,9 @@ class _BulletinBoardState extends State<BulletinBoard> {
                 width: 45,
                 child: FloatingActionButton(
                   elevation: 0,
-                  backgroundColor: Colors.white,
+                  backgroundColor: AppColors.card,
                   onPressed: _showBulletinDialog,
-                  child: const Icon(Icons.add, color: Colors.black),
+                  child: const Icon(Icons.add, color: AppColors.primary),
                 ),
               ),
             ),
@@ -448,7 +452,7 @@ class _BulletinBoardState extends State<BulletinBoard> {
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.outfit(
                                 fontSize: 15,
-                                color: const Color(0xFF0F172A),
+                                color: AppColors.text,
                               ),
                             ),
                           ),
